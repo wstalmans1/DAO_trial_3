@@ -5,13 +5,19 @@ import type { HardhatUserConfig } from 'hardhat/config'
 import '@nomicfoundation/hardhat-toolbox'
 import '@typechain/hardhat'
 import 'hardhat-deploy'
-import 'hardhat-docgen'
+// import 'hardhat-docgen' // Temporarily disabled due to vue-loader dependency issue
 
 loadEnv({ path: resolve(__dirname, '.env.hardhat.local') })
 
 const privateKey = process.env.PRIVATE_KEY?.trim()
 const mnemonic = process.env.MNEMONIC?.trim()
 const accounts: any = privateKey ? [privateKey] : mnemonic ? { mnemonic } : undefined
+
+// Enhanced configuration from environment variables
+const verify = process.env.VERIFY === 'true'
+const debug = process.env.DEBUG === 'true'
+const gasPrice = process.env.GAS_PRICE ? parseInt(process.env.GAS_PRICE) : undefined
+const gasLimit = process.env.GAS_LIMIT ? parseInt(process.env.GAS_LIMIT) : undefined
 
 const config: HardhatUserConfig = {
   solidity: { 
@@ -31,11 +37,46 @@ const config: HardhatUserConfig = {
   defaultNetwork: 'hardhat',
   networks: {
     hardhat: {},
-    ...(process.env.SEPOLIA_RPC ? { sepolia: { url: process.env.SEPOLIA_RPC!, accounts } } : {}),
-    ...(process.env.MAINNET_RPC ? { mainnet: { url: process.env.MAINNET_RPC!, accounts } } : {}),
-    ...(process.env.POLYGON_RPC ? { polygon: { url: process.env.POLYGON_RPC!, accounts } } : {}),
-    ...(process.env.OPTIMISM_RPC ? { optimism: { url: process.env.OPTIMISM_RPC!, accounts } } : {}),
-    ...(process.env.ARBITRUM_RPC ? { arbitrum: { url: process.env.ARBITRUM_RPC!, accounts } } : {})
+    ...(process.env.SEPOLIA_RPC ? { 
+      sepolia: { 
+        url: process.env.SEPOLIA_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.MAINNET_RPC ? { 
+      mainnet: { 
+        url: process.env.MAINNET_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.POLYGON_RPC ? { 
+      polygon: { 
+        url: process.env.POLYGON_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.OPTIMISM_RPC ? { 
+      optimism: { 
+        url: process.env.OPTIMISM_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.ARBITRUM_RPC ? { 
+      arbitrum: { 
+        url: process.env.ARBITRUM_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {})
   },
   namedAccounts: { deployer: { default: 0 } },
   gasReporter: { 
@@ -43,19 +84,19 @@ const config: HardhatUserConfig = {
     currency: 'USD',
     coinmarketcap: process.env.CMC_API_KEY,
     token: 'ETH',
-    gasPrice: 20
+    gasPrice: process.env.GAS_PRICE ? parseInt(process.env.GAS_PRICE) : 20
   },
-  docgen: { 
-    outputDir: './docs', 
-    pages: 'items', 
-    collapseNewlines: true,
-    clear: true,
-    runOnCompile: true,
-    only: ['contracts/**/*.sol'],
-    except: ['contracts/test/**/*.sol', 'contracts/mocks/**/*.sol'],
-    template: 'templates',
-    theme: 'markdown'
-  },
+  // docgen: { 
+  //   outputDir: './docs', 
+  //   pages: 'items', 
+  //   collapseNewlines: true,
+  //   clear: true,
+  //   runOnCompile: true,
+  //   only: ['contracts/'],
+  //   except: ['contracts/test/', 'contracts/mocks/'],
+  //   template: 'templates',
+  //   theme: 'markdown'
+  // },
   paths: {
     sources: resolve(__dirname, 'contracts'),
     tests: resolve(__dirname, 'test'),

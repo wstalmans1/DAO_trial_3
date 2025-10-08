@@ -13,8 +13,8 @@ bash setup.sh
 
 Fill envs:
 
-* `apps/dao-dapp/.env.local`: `VITE_WALLETCONNECT_ID`, RPCs
-* `packages/contracts/.env.hardhat.local`: `PRIVATE_KEY` or `MNEMONIC`, RPCs, `ETHERSCAN_API_KEY`, optional `CMC_API_KEY`
+* `apps/dao-dapp/.env.local`: Enhanced frontend configuration including `VITE_WALLETCONNECT_ID`, RPCs, factory/registry addresses, Tally integration, and debugging options
+* `packages/contracts/.env.hardhat.local`: Enhanced DApp development configuration including `PRIVATE_KEY` or `MNEMONIC`, RPCs, multi-explorer API keys, factory/registry configuration, and Tally integration
 
 Optional speedups:
 

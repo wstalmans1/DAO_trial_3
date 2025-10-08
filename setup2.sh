@@ -119,7 +119,8 @@ cat > package.json <<'EOF'
     "contracts:verify:stdjson": "pnpm --filter contracts exec ts-node scripts/verify-stdjson.ts",
     "contracts:debug": "pnpm --filter contracts exec ts-node scripts/debug-deployment.ts",
     "contracts:tally": "pnpm --filter contracts exec ts-node scripts/generate-tally-proposal.ts",
-    "contracts:docs": "pnpm --filter contracts run docs",
+    "contracts:docs": "pnpm --filter contracts run docs || echo 'Documentation generation skipped (hardhat-docgen not available)'",
+    "contracts:docs:alt": "pnpm --filter contracts exec npx @solidity-docgen/cli --input contracts --output docs --templates templates || echo 'Alternative documentation generation failed'",
     "contracts:lint:natspec": "pnpm --filter contracts run lint:natspec",
 
     "anvil:start": "anvil --block-time 1",
@@ -208,6 +209,44 @@ export const config = getDefaultConfig({
   },
   ssr: false
 })
+
+// Enhanced configuration for factory patterns and multi-explorer support
+export const enhancedConfig = {
+  // Chain configuration
+  chainId: import.meta.env.VITE_CHAIN_ID ? parseInt(import.meta.env.VITE_CHAIN_ID) : 11155111,
+  
+  // Factory and Registry contracts
+  factory: {
+    address: import.meta.env.VITE_FACTORY_ADDRESS,
+    chainId: import.meta.env.VITE_FACTORY_CHAIN_ID ? parseInt(import.meta.env.VITE_FACTORY_CHAIN_ID) : 11155111,
+    chainName: import.meta.env.VITE_FACTORY_CHAIN_NAME || 'Sepolia'
+  },
+  registry: {
+    address: import.meta.env.VITE_REGISTRY_ADDRESS,
+    chainId: import.meta.env.VITE_REGISTRY_CHAIN_ID ? parseInt(import.meta.env.VITE_REGISTRY_CHAIN_ID) : 11155111
+  },
+  
+  // Block explorers
+  explorers: {
+    primary: import.meta.env.VITE_BLOCK_EXPLORER_URL || 'https://sepolia.etherscan.io',
+    secondary: import.meta.env.VITE_BLOCKSCOUT_URL || 'https://eth-sepolia.blockscout.com'
+  },
+  
+  // Tally integration
+  tally: {
+    apiUrl: import.meta.env.VITE_TALLY_API_URL || 'https://api.tally.xyz',
+    apiKey: import.meta.env.VITE_TALLY_API_KEY
+  },
+  
+  // Alchemy integration
+  alchemy: {
+    apiKey: import.meta.env.VITE_ALCHEMY_API_KEY
+  },
+  
+  // Debug settings
+  debug: import.meta.env.VITE_DEBUG === 'true',
+  verboseLogging: import.meta.env.VITE_VERBOSE_LOGGING === 'true'
+}
 EOF
 
 # main.tsx
@@ -258,12 +297,73 @@ EOF
 
 # Env example
 cat > apps/dao-dapp/.env.example <<'EOF'
+# =============================================================================
+# ENHANCED Frontend Environment Variables
+# =============================================================================
+# This file supports the enhanced setup.sh with factory patterns, multi-explorer
+# verification, Tally integration, and comprehensive tooling.
+
+# =============================================================================
+# WALLET CONNECTION
+# =============================================================================
 VITE_WALLETCONNECT_ID=
+
+# =============================================================================
+# RPC ENDPOINTS (Frontend)
+# =============================================================================
 VITE_MAINNET_RPC=https://cloudflare-eth.com
 VITE_POLYGON_RPC=https://polygon-rpc.com
 VITE_OPTIMISM_RPC=https://optimism.publicnode.com
 VITE_ARBITRUM_RPC=https://arbitrum.publicnode.com
-VITE_SEPOLIA_RPC=https://rpc.sepolia.org
+VITE_SEPOLIA_RPC=
+
+# =============================================================================
+# ALCHEMY INTEGRATION
+# =============================================================================
+# Alchemy API key for frontend clients (used by Wagmi/Viem)
+VITE_ALCHEMY_API_KEY=
+
+# =============================================================================
+# CHAIN CONFIGURATION
+# =============================================================================
+VITE_CHAIN_ID=11155111
+
+# =============================================================================
+# FACTORY & REGISTRY CONTRACTS
+# =============================================================================
+# Factory contract configuration
+VITE_FACTORY_ADDRESS=0x0000000000000000000000000000000000000000
+VITE_FACTORY_CHAIN_ID=11155111
+VITE_FACTORY_CHAIN_NAME=Sepolia
+
+# Registry contract configuration
+VITE_REGISTRY_ADDRESS=0x0000000000000000000000000000000000000000
+VITE_REGISTRY_CHAIN_ID=11155111
+
+# =============================================================================
+# BLOCK EXPLORER CONFIGURATION
+# =============================================================================
+# Primary explorer (Etherscan)
+VITE_BLOCK_EXPLORER_URL=https://sepolia.etherscan.io
+
+# Secondary explorer (Blockscout) for multi-explorer support
+VITE_BLOCKSCOUT_URL=https://eth-sepolia.blockscout.com
+
+# =============================================================================
+# TALLY INTEGRATION
+# =============================================================================
+# Tally configuration for governance
+VITE_TALLY_API_URL=https://api.tally.xyz
+VITE_TALLY_API_KEY=
+
+# =============================================================================
+# DEBUGGING & DEVELOPMENT
+# =============================================================================
+# Enable debug mode
+VITE_DEBUG=false
+
+# Enable verbose logging
+VITE_VERBOSE_LOGGING=false
 EOF
 cp -f apps/dao-dapp/.env.example apps/dao-dapp/.env.local
 
@@ -317,13 +417,25 @@ import type { HardhatUserConfig } from 'hardhat/config'
 import '@nomicfoundation/hardhat-toolbox'
 import '@typechain/hardhat'
 import 'hardhat-deploy'
-import 'hardhat-docgen'
+
+// Conditionally import hardhat-docgen to avoid vue-loader dependency issues
+try {
+  require('hardhat-docgen')
+} catch (error) {
+  console.warn('hardhat-docgen not available, documentation generation will be skipped')
+}
 
 loadEnv({ path: resolve(__dirname, '.env.hardhat.local') })
 
 const privateKey = process.env.PRIVATE_KEY?.trim()
 const mnemonic = process.env.MNEMONIC?.trim()
 const accounts: any = privateKey ? [privateKey] : mnemonic ? { mnemonic } : undefined
+
+// Enhanced configuration from environment variables
+const verify = process.env.VERIFY === 'true'
+const debug = process.env.DEBUG === 'true'
+const gasPrice = process.env.GAS_PRICE ? parseInt(process.env.GAS_PRICE) : undefined
+const gasLimit = process.env.GAS_LIMIT ? parseInt(process.env.GAS_LIMIT) : undefined
 
 const config: HardhatUserConfig = {
   solidity: { 
@@ -343,11 +455,46 @@ const config: HardhatUserConfig = {
   defaultNetwork: 'hardhat',
   networks: {
     hardhat: {},
-    ...(process.env.SEPOLIA_RPC ? { sepolia: { url: process.env.SEPOLIA_RPC!, accounts } } : {}),
-    ...(process.env.MAINNET_RPC ? { mainnet: { url: process.env.MAINNET_RPC!, accounts } } : {}),
-    ...(process.env.POLYGON_RPC ? { polygon: { url: process.env.POLYGON_RPC!, accounts } } : {}),
-    ...(process.env.OPTIMISM_RPC ? { optimism: { url: process.env.OPTIMISM_RPC!, accounts } } : {}),
-    ...(process.env.ARBITRUM_RPC ? { arbitrum: { url: process.env.ARBITRUM_RPC!, accounts } } : {})
+    ...(process.env.SEPOLIA_RPC ? { 
+      sepolia: { 
+        url: process.env.SEPOLIA_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.MAINNET_RPC ? { 
+      mainnet: { 
+        url: process.env.MAINNET_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.POLYGON_RPC ? { 
+      polygon: { 
+        url: process.env.POLYGON_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.OPTIMISM_RPC ? { 
+      optimism: { 
+        url: process.env.OPTIMISM_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {}),
+    ...(process.env.ARBITRUM_RPC ? { 
+      arbitrum: { 
+        url: process.env.ARBITRUM_RPC!, 
+        accounts,
+        ...(gasPrice && { gasPrice }),
+        ...(gasLimit && { gasLimit })
+      } 
+    } : {})
   },
   namedAccounts: { deployer: { default: 0 } },
   gasReporter: { 
@@ -355,19 +502,22 @@ const config: HardhatUserConfig = {
     currency: 'USD',
     coinmarketcap: process.env.CMC_API_KEY,
     token: 'ETH',
-    gasPrice: 20
+    gasPrice: process.env.GAS_PRICE ? parseInt(process.env.GAS_PRICE) : 20
   },
-  docgen: { 
-    outputDir: './docs', 
-    pages: 'items', 
-    collapseNewlines: true,
-    clear: true,
-    runOnCompile: true,
-    only: ['contracts/**/*.sol'],
-    except: ['contracts/test/**/*.sol', 'contracts/mocks/**/*.sol'],
-    template: 'templates',
-    theme: 'markdown'
-  },
+  // Conditionally enable docgen if available
+  ...(process.env.ENABLE_DOCGEN !== 'false' ? {
+    docgen: { 
+      outputDir: './docs', 
+      pages: 'items', 
+      collapseNewlines: true,
+      clear: true,
+      runOnCompile: false, // Disable runOnCompile to avoid vue-loader issues
+      only: ['contracts/'],
+      except: ['contracts/test/', 'contracts/mocks/'],
+      template: 'templates',
+      theme: 'markdown'
+    }
+  } : {}),
   paths: {
     sources: resolve(__dirname, 'contracts'),
     tests: resolve(__dirname, 'test'),
@@ -859,20 +1009,87 @@ EOF
 
 # .env for contracts
 cat > packages/contracts/.env.hardhat.example <<'EOF'
+# =============================================================================
+# ENHANCED DApp Development Environment Variables
+# =============================================================================
+# This file supports the enhanced setup.sh with factory patterns, multi-explorer
+# verification, Tally integration, and comprehensive tooling.
+
+# =============================================================================
+# DEPLOYMENT CREDENTIALS
+# =============================================================================
+# Private key or mnemonic for deployments (set one of the two)
 PRIVATE_KEY=
 MNEMONIC=
 
-MAINNET_RPC=
-POLYGON_RPC=
-OPTIMISM_RPC=
-ARBITRUM_RPC=
-SEPOLIA_RPC=
+# =============================================================================
+# RPC ENDPOINTS (HTTPS)
+# =============================================================================
+# Main networks
+MAINNET_RPC=https://cloudflare-eth.com
+POLYGON_RPC=https://polygon-rpc.com
+OPTIMISM_RPC=https://optimism.publicnode.com
+ARBITRUM_RPC=https://arbitrum.publicnode.com
 
+# Test networks
+SEPOLIA_RPC="your Alchemy RPC url here"
+
+# =============================================================================
+# BLOCK EXPLORER API KEYS
+# =============================================================================
+# Etherscan family (supports multiple networks)
 ETHERSCAN_API_KEY=
+
+# Additional explorer APIs for multi-explorer verification
+POLYGONSCAN_KEY=
+OPT_ETHERSCAN_KEY=
+ARBISCAN_API_KEY=
+
+# =============================================================================
+# OPTIONAL: GAS & PRICE TRACKING
+# =============================================================================
+# CoinMarketCap API for gas price reporting
 CMC_API_KEY=
+
+# =============================================================================
+# VERIFICATION SETTINGS
+# =============================================================================
+# Enable automatic verification after deployment
+VERIFY=true
+
+# =============================================================================
+# FACTORY & REGISTRY CONFIGURATION
+# =============================================================================
+# Factory contract address (set after deployment)
+FACTORY_ADDRESS=
+
+# Registry contract address (set after deployment)  
+REGISTRY_ADDRESS=
+
+# Timelock address for governance (set after deployment)
+TIMELOCK_ADDRESS=
+
+# =============================================================================
+# TALLY INTEGRATION
+# =============================================================================
+# Tally API key for proposal management (optional)
+TALLY_API_KEY=
+
+# =============================================================================
+# DEBUGGING & DEVELOPMENT
+# =============================================================================
+# Enable debug logging
+DEBUG=false
+
+# Gas price settings (optional)
+GAS_PRICE=
+GAS_LIMIT=
 
 # Gas reporting
 REPORT_GAS=false
+
+# Documentation generation
+ENABLE_DOCGEN=true
 EOF
 cp -f packages/contracts/.env.hardhat.example packages/contracts/.env.hardhat.local
 
@@ -882,8 +1099,15 @@ pnpm --dir packages/contracts add -D \
   @nomicfoundation/hardhat-toolbox@^4.0.0 \
   typescript@~5.9.2 ts-node@~10.9.2 @types/node@^22 dotenv@^16 \
   typechain@^8.2.0 @typechain/ethers-v6@^0.4.0 @typechain/hardhat@^8.0.0 \
-  hardhat-deploy@^0.11.29 hardhat-docgen@^1.0.0 \
+  hardhat-deploy@^0.11.29 \
   chai@^4.3.6 @types/chai@^4.2.0
+
+# Install hardhat-docgen conditionally (with fallback)
+info "Installing hardhat-docgen (with fallback for vue-loader issues)..."
+if ! pnpm --dir packages/contracts add -D hardhat-docgen@^1.0.0 2>/dev/null; then
+  warn "hardhat-docgen installation failed, using alternative documentation approach"
+  pnpm --dir packages/contracts add -D @solidity-docgen/cli@^0.1.0
+fi
 
 # Runtime deps
 pnpm --dir packages/contracts add @openzeppelin/contracts@^5.0.0 @openzeppelin/contracts-upgradeable@^5.0.0
@@ -1050,8 +1274,8 @@ bash setup.sh
 
 Fill envs:
 
-* `apps/dao-dapp/.env.local`: `VITE_WALLETCONNECT_ID`, RPCs
-* `packages/contracts/.env.hardhat.local`: `PRIVATE_KEY` or `MNEMONIC`, RPCs, `ETHERSCAN_API_KEY`, optional `CMC_API_KEY`
+* `apps/dao-dapp/.env.local`: Enhanced frontend configuration including `VITE_WALLETCONNECT_ID`, RPCs, factory/registry addresses, Tally integration, and debugging options
+* `packages/contracts/.env.hardhat.local`: Enhanced DApp development configuration including `PRIVATE_KEY` or `MNEMONIC`, RPCs, multi-explorer API keys, factory/registry configuration, and Tally integration
 
 Optional speedups:
 
